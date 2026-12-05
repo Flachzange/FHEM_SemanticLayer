@@ -6,14 +6,9 @@ use utf8;
 use Exporter 'import';
 use FHEM::SemanticLayer::Provider::Generic qw(io_relation);
 use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point enocean_relations);
+use FHEM::SemanticLayer::Provider::Matter qw(matter_point);
+use FHEM::SemanticLayer::Provider::BDKM qw(bdkm_points);
 our @EXPORT_OK = qw(analyze_inventory);
-
-# Opt-in profile for the inspected Matter fork revision; see docs/evidence.md.
-my %matter = (
-    temperature => ['temperature', '°C'],
-    humidity    => ['relativeHumidity', '%'],
-    pressure    => ['pressure', 'hPa'],
-);
 
 sub analyze_inventory {
     my ($input, %options) = @_;
@@ -24,7 +19,7 @@ sub analyze_inventory {
     if ($profile ne 'none') {
         for my $item (split /,/, $profile, -1) {
             die "Unknown or duplicate profile: $item\n"
-                unless ($item eq 'matter-fork' || $item eq 'enocean') && !$enabled{$item}++;
+                unless ($item eq 'matter-fork' || $item eq 'enocean' || $item eq 'bdkm') && !$enabled{$item}++;
         }
         die "Empty profile\n" unless keys %enabled;
     }
@@ -56,16 +51,22 @@ sub analyze_inventory {
             $entry->{attributes}{$key} = $attributes->{$key}
                 if defined $attributes->{$key} && !ref($attributes->{$key});
         }
+        my $bdkm = {};
+        if ($enabled{bdkm} && ($entry->{type} // '') eq 'BDKM') {
+            # PollIds is used only as input, not copied into the output.
+            my $poll = $attributes->{PollIds};
+            $bdkm = bdkm_points({%$entry, attributes => {PollIds => $poll}}, $readings)
+                if defined $poll && !ref($poll);
+        }
         $io_references{$name} = $internals;
         $reading_names{$name} = $readings;
         my $classified = 0;
         for my $reading (sort keys %$readings) {
             my $point = {reading => $reading, status => 'unresolved'};
-            if ($enabled{'matter-fork'} && ($entry->{type} // '') eq 'MATTERDevice'
-                    && exists $matter{$reading}) {
-                my ($property, $unit) = @{$matter{$reading}};
-                $point = {reading => $reading, status => 'partial', property => $property,
-                          unit => $unit, role => 'measurement', source => 'matter-fork'};
+            if ($enabled{'matter-fork'} && ($entry->{type} // '') eq 'MATTERDevice') {
+                $point = matter_point($entry, $reading, $readings) // $point;
+            } elsif ($enabled{bdkm} && ($entry->{type} // '') eq 'BDKM') {
+                $point = $bdkm->{$reading} // $point;
             } elsif ($enabled{enocean}) {
                 $point = enocean_point($entry, $reading) // $point;
             }
