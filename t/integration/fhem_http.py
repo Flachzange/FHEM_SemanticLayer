@@ -36,6 +36,7 @@ define Restriction allowed
 attr Restriction validFor Restricted
 attr Restriction allowedDevices Semantic
 attr Restriction allowedCommands get
+attr Restriction allowedIfAuthenticatedByMe 0
 define Sensor dummy
 attr Sensor room Test
 setreading Sensor temperature 18.5
@@ -75,7 +76,13 @@ with log.open("w") as out:
         assert any(r["sourceDevice"] == "Rule" for r in json.loads(command("get Semantic relations Sensor",True))["incoming"])
         assert "not in inventory" in command("get Semantic device Missing",True)
         assert "Usage:" in command("get Semantic inventory extra",True)
-        assert "unrestricted device authorization" in command("get Semantic inventory",True,restricted)
+        # Prove the restriction is actually active before testing the new API.
+        denied = command("get Sensor ?",False,restricted)
+        assert "temperature" not in denied, repr(denied)
+        denied = command("get Semantic inventory",True,restricted)
+        assert "unrestricted device authorization" in denied, repr(denied)
+        denied = command("get Semantic device Sensor",True,restricted)
+        assert "unrestricted device authorization" in denied, repr(denied)
         assert command("modify Semantic invalid-profile") != ""
         assert json.loads(command("get Semantic coverage",True))["profile"] == "doif"
         assert int(command("{ $$ }")) == parent
