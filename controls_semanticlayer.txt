@@ -1,0 +1,17 @@
+# FHEM Controls
+UPD 2026-12-05_16:09:00 9143 FHEM/98_SemanticLayer.pm
+# git-blob 95e1d95979a32f56439b50f95b6ec3a5150c432b FHEM/98_SemanticLayer.pm
+UPD 2026-12-05_16:09:00 3723 lib/FHEM/SemanticLayer/Adapter.pm
+# git-blob b44146ec7d49c7857a781f3879d2fc3b4cf86103 lib/FHEM/SemanticLayer/Adapter.pm
+UPD 2026-12-05_16:09:00 7316 lib/FHEM/SemanticLayer/Engine.pm
+# git-blob 495945ca3e8757164db8f53a99d38b4f625188c7 lib/FHEM/SemanticLayer/Engine.pm
+UPD 2026-12-05_16:09:00 3362 lib/FHEM/SemanticLayer/Provider/BDKM.pm
+# git-blob 0e18f9ee7bd3af16ffed2594b1340bdf267d23cc lib/FHEM/SemanticLayer/Provider/BDKM.pm
+UPD 2026-12-05_16:09:00 3657 lib/FHEM/SemanticLayer/Provider/DOIF.pm
+# git-blob b52f75b0e6776b4955111d3a41499b742b29b829 lib/FHEM/SemanticLayer/Provider/DOIF.pm
+UPD 2026-12-05_16:09:00 6057 lib/FHEM/SemanticLayer/Provider/EnOcean.pm
+# git-blob 6f1ac0eb85ba477a0855a2dad9c26eb6f3230122 lib/FHEM/SemanticLayer/Provider/EnOcean.pm
+UPD 2026-12-05_16:09:00 499 lib/FHEM/SemanticLayer/Provider/Generic.pm
+# git-blob 9b5615dde3289c857fe5187b545c9aef1125e536 lib/FHEM/SemanticLayer/Provider/Generic.pm
+UPD 2026-12-05_16:09:00 3844 lib/FHEM/SemanticLayer/Provider/Matter.pm
+# git-blob ecb8b6fdad37febb1f60c3c9a555d2053e519131 lib/FHEM/SemanticLayer/Provider/Matter.pm

@@ -1,0 +1,4 @@
+# SemanticLayer experimental changes
+2026-12-05  Add separately authorized read-only semanticSearch command
+2026-12-05  Correct native UTF-8 metadata and add exact semantic point search
+2026-12-05  Native SemanticLayer prototype and FHEM updater installation
