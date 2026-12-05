@@ -24,6 +24,9 @@ def port():
 web, restricted = port(), port()
 while restricted == web:
     restricted = port()
+api = port()
+while api in (web, restricted):
+    api = port()
 cfg = fhem / "semantic-test.cfg"
 cfg.write_text(f"""attr global modpath .
 attr global logfile -
@@ -37,8 +40,14 @@ attr Restricted csrfToken none
 define Restriction allowed
 attr Restriction validFor Restricted
 attr Restriction allowedDevices Semantic
-attr Restriction allowedCommands get
+attr Restriction allowedCommands get,semanticSearch
 attr Restriction allowedIfAuthenticatedByMe 0
+define Api FHEMWEB {api}
+attr Api csrfToken none
+define ApiPermission allowed
+attr ApiPermission validFor Api
+attr ApiPermission allowedCommands jsonlist2
+attr ApiPermission allowedIfAuthenticatedByMe 0
 define Sensor dummy
 attr Sensor room Test,Außen
 attr Sensor alias Wärmesensor
@@ -102,6 +111,24 @@ with log.open("w") as out:
         assert "invalid or duplicate" in command("get Semantic search property=x property=y", True)
         assert "Invalid search offset or limit" in command("get Semantic search property=x limit=51", True)
         assert "unrestricted device authorization" in command("get Semantic search property=temperature", True, restricted)
+        selector = "property=temperature room=Außen limit=1"
+        # Real FHEM command authorization, not a mocked permission check.
+        denied = command("semanticSearch Semantic " + selector, True, api)
+        assert "Forbidden command semanticSearch" in denied, repr(denied)
+        assert command("attr ApiPermission allowedCommands jsonlist2,semanticSearch") == ""
+        assert json.loads(command("semanticSearch Semantic " + selector, True, api)) == found
+        assert "Forbidden command get" in command("get Semantic search " + selector, True, api)
+        assert "Forbidden command get" in command("get Sensor test", True, api)
+        assert "Forbidden command set" in command("set Sensor on", True, api)
+        assert "Forbidden command" in command("{ 1 }", True, api)
+        assert json.loads(command("jsonlist2 Sensor", False, api))["Results"][0]["Name"] == "Sensor"
+        assert "requires FHEMWEB" in command("semanticSearch Semantic " + selector, False, api)
+        assert "unrestricted device authorization" in command("semanticSearch Semantic " + selector, True, restricted)
+        for target in ("Sensor", "Missing"):
+            assert "target not available" in command("semanticSearch " + target + " " + selector, True, api)
+        assert "Usage:" in command("semanticSearch .* " + selector, True, api)
+        assert "invalid or duplicate" in command("semanticSearch Semantic property=x property=y", True, api)
+        print("Dedicated semanticSearch ACL integration PASS")
         assert "18.5" not in json.dumps(inv)
         assert any(r["target"] == "Sensor" and r.get("targetReading") == "temperature" for r in devices["Rule"]["relations"])
         assert json.loads(command("get Semantic coverage",True))["coverage"] == inv["coverage"]

@@ -35,6 +35,14 @@ The initial API requires device authorization for every non-temporary device, in
 - relations: schemaVersion/profile/device name/incoming/outgoing arrays, plus referenceHints if present.
 - search: exact selectors on classified points only, e.g. `get Semantic search property=temperature subject=domesticHotWater role=measurement`. At least one of property, subject, role is required. Optional type and room match exact module type and individual comma-separated room label (one whitespace-free argument); all filters are ANDed. Default offset=0, limit=25 (1–50). Returns schemaVersion/profile/totalMatches/offset/limit/returned/matches and nextOffset when more results exist. Each match has device, type, attributes and point (including provenance). Ordering follows inventory device/reading order; separate pages are separate snapshots. Unknown/unclassified readings remain available via inventory and device; zero matches is not proof of absence. No live values, name guessing, ranking, or automatic disabled-device exclusion. Native FHEM byte-mode metadata is decoded before comparison and serialization; Unicode mode is preserved. Invalid UTF-8 metadata returns an explicit error.
 
+### Dedicated read-only command
+
+For a command-restricted FHEMWEB endpoint, use `semanticSearch <device> <filters>` instead of `get <device> search <filters>`. The response and selectors are identical; the command checks the exact target type directly in the asynchronous FHEMWEB child. It never dispatches a general GET. FHEM's normal command authorization applies to the distinct command name `semanticSearch`, in addition to the existing full-device authorization requirement. An existing jsonlist2-only listener can explicitly allow `jsonlist2,semanticSearch` without granting get, set, or Perl. Keep all other authorization and transport settings unchanged. The command is registered when the module is loaded (by define or reload).
+
+Example HTTP query (use the actual authorized endpoint and CSRF token):
+
+    curl -G 'http://127.0.0.1:8083/fhem' --data-urlencode 'cmd=semanticSearch Semantic property=temperature role=measurement' --data 'XHR=1' --data 'asyncCmd=1' --data-urlencode "fwcsrf=$CSRF"
+
 ## Try the offline prototype
 
 Requires Perl with the core JSON::PP and Test::More modules. From the repository root:

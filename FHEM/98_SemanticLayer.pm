@@ -5,13 +5,17 @@ use warnings;
 use JSON::PP ();
 use FHEM::SemanticLayer::Engine qw(analyze_inventory search_inventory);
 use FHEM::SemanticLayer::Adapter qw(build_snapshot metadata_text);
-our (%defs, %attr, $fhemForked, $unicodeEncoding);
+our (%defs, %attr, %cmds, $fhemForked, $unicodeEncoding);
 
 sub SemanticLayer_Initialize {
     my ($hash) = @_;
     $hash->{DefFn} = 'SemanticLayer_Define';
     $hash->{GetFn} = 'SemanticLayer_Get';
     $hash->{AttrList} = '';
+    $cmds{semanticSearch} = {
+        Fn => 'CommandSemanticSearch',
+        Hlp => '<device> <filters>,search classified reading metadata',
+    };
     return;
 }
 
@@ -34,9 +38,30 @@ sub SemanticLayer_Get {
     return "Usage: get $name $cmd" . ($targeted ? ' <device>' : '')
         unless $cmd eq 'search' || @args == ($targeted ? 1 : 0);
 
+    return SemanticLayer_Query($hash->{CL}, $hash, $name, $cmd, @args);
+}
+
+# Native command with its own FHEM allowedCommands permission. Never
+# dispatch a device-specific GET, evaluate a devspec or run a command chain.
+sub CommandSemanticSearch {
+    my ($cl, $param) = @_;
+    my ($name, @args) = split /[ \t]+/, $param;
+    return 'Usage: semanticSearch <SemanticLayer device> <filters>'
+        unless defined($name) && $name =~ /\A[A-Za-z0-9_.-]+\z/ && @args;
+    # Check the literal device in the same child snapshot that is queried.
+    my $hash = $defs{$name};
+    return 'SemanticLayer: target not available'
+        unless $hash && ($hash->{TYPE} // '') eq 'SemanticLayer'
+            && !$hash->{TEMPORARY} && !IsIgnored($name)
+            && Authorized($cl, 'devicename', $name, 1);
+    return SemanticLayer_Query($cl, $hash, $name, 'search', @args);
+}
+
+sub SemanticLayer_Query {
+    my ($cl, $hash, $name, $cmd, @args) = @_;
+    my $targeted = $cmd eq 'device' || $cmd eq 'relations';
     # FHEMWEB falls back to the main process if fork fails. Fail closed,
     # including for a single-device query (relations need the whole inventory).
-    my $cl = $hash->{CL};
     return 'SemanticLayer requires FHEMWEB XHR=1&asyncCmd=1'
         unless $fhemForked && ref($cl) eq 'HASH' && $cl->{isChild}
             && ($cl->{TYPE} // '') eq 'FHEMWEB' && $cl->{SNAME};
@@ -56,7 +81,7 @@ sub SemanticLayer_Get {
 
     my %filters;
     if ($cmd eq 'search') {
-        return "Usage: get $name search property=<value> [subject=<value>] [role=<value>] [type=<value>] [room=<value>] [offset=0] [limit=25]"
+        return "Usage: semanticSearch $name property=<value> [subject=<value>] [role=<value>] [type=<value>] [room=<value>] [offset=0] [limit=25]"
             unless @args && @args <= 7;
         for my $arg (@args) {
             return 'SemanticLayer: invalid or duplicate search filter'
@@ -122,6 +147,7 @@ sub SemanticLayer_Get {
 <li>relations &lt;name&gt;: incoming and outgoing references.</li>
 <li>search property=&lt;value&gt; [subject=&lt;value&gt;] [role=&lt;value&gt;] [type=&lt;value&gt;] [room=&lt;value&gt;] [offset=0] [limit=25]: exact filters on classified points; property, subject or role required. Room is a single whitespace-free FHEM room label. Limit 1–50. No live values.</li>
 </ul>
+<p>For a restricted HTTP API, <code>semanticSearch &lt;SemanticLayer device&gt; &lt;filters&gt;</code> is equivalent to the search get, but has its own allowedCommands permission. No general get permission is needed. The command accepts only an exact SemanticLayer device name and does not dispatch device-specific GETs. It retains the full-device authorization requirement.</p>
 <p>All data queries require FHEMWEB with XHR=1 and asyncCmd=1 and unrestricted device authorization. Synchronous requests are rejected. Returns JSON on success; normal FHEM command error text otherwise.</p>
 =end html
 =begin html_DE
@@ -141,6 +167,7 @@ sub SemanticLayer_Get {
 <li>relations &lt;name&gt;: ein- und ausgehende Referenzen.</li>
 <li>search property=&lt;value&gt; [subject=&lt;value&gt;] [role=&lt;value&gt;] [type=&lt;value&gt;] [room=&lt;value&gt;] [offset=0] [limit=25]: exakte Filter klassifizierter Readings; property, subject oder role erforderlich. Room ist ein FHEM-Raumname ohne Leerzeichen. Limit 1–50. Keine Livewerte.</li>
 </ul>
+<p>Für eine eingeschränkte HTTP-API entspricht <code>semanticSearch &lt;SemanticLayer-Gerät&gt; &lt;Filter&gt;</code> der Suchabfrage, besitzt aber eine eigene allowedCommands-Berechtigung. Keine allgemeine get-Freigabe erforderlich. Nur exakte SemanticLayer-Gerätenamen, keine Weiterleitung an Geräte-GETs. Die uneingeschränkte Geräteberechtigung bleibt erforderlich.</p>
 <p>Alle Datenabfragen benötigen FHEMWEB mit XHR=1 und asyncCmd=1 sowie uneingeschränkte Geräteberechtigung. Synchrone Aufrufe werden abgewiesen. JSON bei Erfolg, sonst FHEM-Fehlertext.</p>
 =end html_DE
 =cut
