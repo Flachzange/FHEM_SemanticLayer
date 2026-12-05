@@ -8,6 +8,7 @@ use FHEM::SemanticLayer::Provider::Generic qw(io_relation);
 use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point enocean_relations);
 use FHEM::SemanticLayer::Provider::Matter qw(matter_point);
 use FHEM::SemanticLayer::Provider::BDKM qw(bdkm_points);
+use FHEM::SemanticLayer::Provider::DOIF qw(doif_metadata);
 our @EXPORT_OK = qw(analyze_inventory);
 
 sub analyze_inventory {
@@ -19,7 +20,7 @@ sub analyze_inventory {
     if ($profile ne 'none') {
         for my $item (split /,/, $profile, -1) {
             die "Unknown or duplicate profile: $item\n"
-                unless ($item eq 'matter-fork' || $item eq 'enocean' || $item eq 'bdkm') && !$enabled{$item}++;
+                unless ($item eq 'matter-fork' || $item eq 'enocean' || $item eq 'bdkm' || $item eq 'doif') && !$enabled{$item}++;
         }
         die "Empty profile\n" unless keys %enabled;
     }
@@ -80,6 +81,12 @@ sub analyze_inventory {
         my $relation = io_relation($io_references{$entry->{name}}, \%seen);
         $entry->{relations} = $relation ? [$relation] : [];
         push @{$entry->{relations}}, enocean_relations($entry, \%reading_names) if $enabled{enocean};
+        if ($enabled{doif} && ($entry->{type} // '') eq 'DOIF') {
+            my ($relations, $hints) = doif_metadata($entry, $io_references{$entry->{name}},
+                                                   \%reading_names, \%io_references);
+            push @{$entry->{relations}}, @$relations;
+            $entry->{referenceHints} = $hints;
+        }
         for my $relation (@{$entry->{relations}}) {
             ++$counts{$relation->{status} eq 'resolved' ? 'resolvedRelations' : 'unresolvedRelations'};
         }
