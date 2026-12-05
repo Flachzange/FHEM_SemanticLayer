@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "source": {
+    "repository": "Flachzange/FHEM_Agent_Rules",
+    "path": "AGENTS.md",
+    "revision": "c1bc7fef0f49d874b534983ee9de662069e64a08"
+  },
+  "supplement": "AGENTS-SEMANTIC.md"
+}

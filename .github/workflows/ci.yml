@@ -1,0 +1,16 @@
+name: Offline Perl tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: perl -Ilib -c lib/FHEM/SemanticLayer/Engine.pm
+      - run: perl -Ilib -c tools/analyze.pl
+      - run: prove -Ilib -r t/FHEM/SemanticLayer
