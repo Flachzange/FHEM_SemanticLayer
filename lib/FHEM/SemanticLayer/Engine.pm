@@ -5,7 +5,7 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use FHEM::SemanticLayer::Provider::Generic qw(io_relation);
-use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point);
+use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point enocean_relations);
 our @EXPORT_OK = qw(analyze_inventory);
 
 # Opt-in profile for the inspected Matter fork revision; see docs/evidence.md.
@@ -36,6 +36,7 @@ sub analyze_inventory {
     my @devices;
     my %seen;
     my %io_references;
+    my %reading_names;
     my %counts = (devices => 0, readings => 0, classifiedReadings => 0,
                   unresolvedReadings => 0, devicesWithClassifiedReadings => 0);
     for my $device (@{$input->{Results}}) {
@@ -51,11 +52,12 @@ sub analyze_inventory {
         my $readings = $device->{Readings} // {};
         my $entry = {name => $name, attributes => {}, points => []};
         $entry->{type} = $internals->{TYPE} if defined $internals->{TYPE} && !ref($internals->{TYPE});
-        for my $key (qw(room group alias subType model eep manufID gwCmd genericDeviceType disable)) {
+        for my $key (qw(room group alias subType model eep manufID gwCmd devMode temperatureRefDev setpointTempRefDev genericDeviceType disable)) {
             $entry->{attributes}{$key} = $attributes->{$key}
                 if defined $attributes->{$key} && !ref($attributes->{$key});
         }
         $io_references{$name} = $internals;
+        $reading_names{$name} = $readings;
         my $classified = 0;
         for my $reading (sort keys %$readings) {
             my $point = {reading => $reading, status => 'unresolved'};
@@ -81,7 +83,8 @@ sub analyze_inventory {
     for my $entry (@devices) {
         my $relation = io_relation($io_references{$entry->{name}}, \%seen);
         $entry->{relations} = $relation ? [$relation] : [];
-        if ($relation) {
+        push @{$entry->{relations}}, enocean_relations($entry, \%reading_names) if $enabled{enocean};
+        for my $relation (@{$entry->{relations}}) {
             ++$counts{$relation->{status} eq 'resolved' ? 'resolvedRelations' : 'unresolvedRelations'};
         }
     }

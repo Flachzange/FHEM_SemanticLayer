@@ -29,13 +29,14 @@ Enable each profile only for snapshots whose module implementation is compatible
 
 - devices: original name, technical type if available, selected raw attributes, points (one per exported reading), relations.
 - points: original reading name and status (unresolved or partial); a matched profile adds property, role, source, unit if applicable, and sourceProfile for EnOcean. Role distinguishes measurement, state and setpoint. Partial does not assert an observed subject or validity of a current measurement.
-- relations: explicit IODev references, with type ioDevice, target, source Internals.IODev and status resolved (target is in the snapshot) or unresolved (target is not in the snapshot). Self references are retained; resolution does not establish physical topology or availability.
+- relations: explicit IODev references (type ioDevice) and, when enocean is enabled, configured temperatureReference and temperatureSetpointReference links. All carry target, source and status. EnOcean links additionally carry targetReading and, when unresolved, reason missingDevice or missingReading. Resolved means the referenced device and, where specified, reading exist in the snapshot. Self references are retained without recursive traversal. Resolution does not prove a live dependency, valid value, physical topology or availability.
+- originHint (optional point field): for A5-20-01/hvac.01, roomTemp is the actuatorSensor field; temperature is marked configuredReference only when temperatureRefDev is present. Hints describe intended/configured origin, not verified live value provenance. Missing metadata is not evidence of local origin.
 - coverage: devices, readings, classifiedReadings, unresolvedReadings, devicesWithClassifiedReadings, resolvedRelations, unresolvedRelations. Counts include technical and disabled entries in the input; these are coverage, not accuracy metrics.
 - profile: explicitly selected profile. No command execution, no writes to FHEM, no cached live values.
 
 ## Next steps
 
-1. Expand source-backed EnOcean and Matter profiles, and analyze their coverage against private representative inventories.
+1. Expand source-backed Matter and EnOcean profiles, and analyze their coverage against private representative inventories.
 2. Verify module compatibility and classification accuracy separately; add BDKM resource mapping when appropriate.
 3. Refine the minimal schema with subject, location and relationships only where evidence exists.
 4. Introduce a thin read-only SemanticLayer FHEM module using standard FHEM callbacks and real integration tests.

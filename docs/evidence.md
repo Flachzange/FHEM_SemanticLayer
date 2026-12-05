@@ -42,6 +42,12 @@ Technical property and role describe the field's intended semantics, not how the
 
 The attribute allowlist now includes gwCmd and manufID when supplied. No current reading values or arbitrary attributes are needed by these rules. As before, opt-in does not verify installed module revisions or user modifications.
 
+## EnOcean configured temperature references
+
+Same inspected EnOcean source blob 40f3f580b148d0cd712eb760542c803a957df35e. Commandref lines 22071–22074 and 22255–22258 define setpointTempRefDev and temperatureRefDev as exact device names with fixed target readings setpointTemp and temperature. The provider emits configured references for EnOcean devices with these nonempty scalar attributes, independently of EEP classification, only when opted in. It checks existence of the exact target device and reading across the complete exported inventory; missing devices and readings are distinct unresolved reasons. Do not follow references recursively or interpret them as commands.
+
+Lines 8515–8549 show the actuator sensor field roomTemp and conditional local temperature update for hvac.01; 15730–15737 copy the reference temperature for hvac.01/.04/.06. Lines 15751–15767 invoke a conditional setpoint command, including an operation-mode check for HVAC; a configured setpoint reference does not prove an unconditional copy of the target reading. Origin hints are limited to the inspected A5-20-01/hvac.01 profile and explicit configuration, not runtime validation. A filtered snapshot can omit relevant devices/attributes/readings; a resolved link does not establish current freshness, semantic compatibility or absence of cycles. No absent attribute is interpreted as proof of sensor origin. The engine retains devMode as raw metadata without interpreting it as evidence of physical measurement.
+
 ## Project structure
 
 [fhem/mod_template](https://github.com/fhem/mod_template/tree/5c05aab82203916cfed56988cbc2cfc31a6e30f2): inspected README.md, FHEM/98_HELLO.pm, cpanfile, LICENSE and .github/workflows/fhem_test.yml. Adopt lib/ and t/FHEM/ conventions and GPL-compatible licensing. Do not copy demonstration module, coverage dependencies or automatic control/CHANGED commits; the current stage has no installable module. CI runs the same offline test command as the README, without write permissions or recurring jobs. Native FHEM tests and packaging are deferred.

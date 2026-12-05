@@ -4,7 +4,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-our @EXPORT_OK = qw(enocean_point);
+our @EXPORT_OK = qw(enocean_point enocean_relations);
 
 # Exact EEP/subType combinations from the inspected FHEM module.
 # Properties describe the protocol field, not its physical installation.
@@ -102,6 +102,34 @@ sub enocean_point {
     my $point = {reading => $reading, status => 'partial', property => $property,
                  role => $role, source => 'enocean', sourceProfile => $eep};
     $point->{unit} = $unit if defined $unit;
+    if ($eep eq 'A5-20-01' && $subtype eq 'hvac.01') {
+        $point->{originHint} = 'actuatorSensor' if $reading eq 'roomTemp';
+        $point->{originHint} = 'configuredReference' if $reading eq 'temperature'
+            && length($attrs->{temperatureRefDev} // '');
+    }
     return $point;
+}
+
+sub enocean_relations {
+    my ($entry, $reading_names) = @_;
+    return () unless ($entry->{type} // '') eq 'EnOcean';
+    my @relations;
+    for my $spec (['temperatureRefDev', 'temperatureReference', 'temperature'],
+                  ['setpointTempRefDev', 'temperatureSetpointReference', 'setpointTemp']) {
+        my ($attribute, $type, $reading) = @$spec;
+        my $target = $entry->{attributes}{$attribute};
+        next unless defined $target && length $target;
+        my $relation = {type => $type, target => $target, targetReading => $reading,
+                        source => "Attributes.$attribute", status => 'resolved'};
+        if (!exists $reading_names->{$target}) {
+            $relation->{status} = 'unresolved';
+            $relation->{reason} = 'missingDevice';
+        } elsif (!exists $reading_names->{$target}{$reading}) {
+            $relation->{status} = 'unresolved';
+            $relation->{reason} = 'missingReading';
+        }
+        push @relations, $relation;
+    }
+    return @relations;
 }
 1;
