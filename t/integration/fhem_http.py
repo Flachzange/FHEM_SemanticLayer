@@ -77,8 +77,11 @@ with log.open("w") as out:
         assert "not in inventory" in command("get Semantic device Missing",True)
         assert "Usage:" in command("get Semantic inventory extra",True)
         # Prove the restriction is actually active before testing the new API.
-        denied = command("get Sensor ?",False,restricted)
-        assert "temperature" not in denied, repr(denied)
+        # CommandGet treats ? as help and bypasses device filtering, so
+        # use a real command and compare the unrestricted response.
+        assert "No get implemented" in command("get Sensor test")
+        denied = command("get Sensor test",False,restricted)
+        assert "Please define" in denied, repr(denied)
         denied = command("get Semantic inventory",True,restricted)
         assert "unrestricted device authorization" in denied, repr(denied)
         denied = command("get Semantic device Sensor",True,restricted)
