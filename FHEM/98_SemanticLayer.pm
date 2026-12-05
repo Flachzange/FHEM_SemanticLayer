@@ -3,9 +3,9 @@ package main;
 use strict;
 use warnings;
 use JSON::PP ();
-use FHEM::SemanticLayer::Engine qw(analyze_inventory);
-use FHEM::SemanticLayer::Adapter qw(build_snapshot);
-our (%defs, %attr, $fhemForked);
+use FHEM::SemanticLayer::Engine qw(analyze_inventory search_inventory);
+use FHEM::SemanticLayer::Adapter qw(build_snapshot metadata_text);
+our (%defs, %attr, $fhemForked, $unicodeEncoding);
 
 sub SemanticLayer_Initialize {
     my ($hash) = @_;
@@ -28,11 +28,11 @@ sub SemanticLayer_Define {
 
 sub SemanticLayer_Get {
     my ($hash, $name, $cmd, @args) = @_;
-    my $help = 'Unknown argument, choose one of inventory:noArg coverage:noArg device relations';
-    return $help unless defined($cmd) && $cmd =~ /\A(?:inventory|coverage|device|relations)\z/;
+    my $help = 'Unknown argument, choose one of inventory:noArg coverage:noArg device relations search';
+    return $help unless defined($cmd) && $cmd =~ /\A(?:inventory|coverage|device|relations|search)\z/;
     my $targeted = $cmd eq 'device' || $cmd eq 'relations';
     return "Usage: get $name $cmd" . ($targeted ? ' <device>' : '')
-        unless @args == ($targeted ? 1 : 0);
+        unless $cmd eq 'search' || @args == ($targeted ? 1 : 0);
 
     # FHEMWEB falls back to the main process if fork fails. Fail closed,
     # including for a single-device query (relations need the whole inventory).
@@ -54,10 +54,29 @@ sub SemanticLayer_Get {
     return 'SemanticLayer: device not in inventory'
         if $targeted && !grep { $_ eq $args[0] } @names;
 
-    my $snapshot = build_snapshot(\%defs, \%attr, \@names);
+    my %filters;
+    if ($cmd eq 'search') {
+        return "Usage: get $name search property=<value> [subject=<value>] [role=<value>] [type=<value>] [room=<value>] [offset=0] [limit=25]"
+            unless @args && @args <= 7;
+        for my $arg (@args) {
+            return 'SemanticLayer: invalid or duplicate search filter'
+                unless $arg =~ /\A([a-z]+)=(.{1,512})\z/ && !exists $filters{$1};
+            my ($key, $value) = ($1, $2);
+            my $decoded = eval { metadata_text($value, $unicodeEncoding) };
+            return 'SemanticLayer: invalid UTF-8 search filter' if $@;
+            $filters{$key} = $decoded;
+        }
+        # Validate before building the snapshot, in the same child process.
+        my $valid = eval { search_inventory({devices => []}, \%filters); 1 };
+        return "SemanticLayer: $@" unless $valid;
+    }
+    my $snapshot = eval { build_snapshot(\%defs, \%attr, \@names, $unicodeEncoding) };
+    return 'SemanticLayer: invalid metadata encoding or structure' if $@;
     my $result = analyze_inventory($snapshot, profile => $hash->{helper}{profile} // 'none');
     my $response = $result;
-    if ($cmd ne 'inventory') {
+    if ($cmd eq 'search') {
+        $response = search_inventory($result, \%filters);
+    } elsif ($cmd ne 'inventory') {
         $response = {schemaVersion => $result->{schemaVersion}, profile => $result->{profile}};
         if ($cmd eq 'coverage') {
             $response->{coverage} = $result->{coverage};
@@ -101,6 +120,7 @@ sub SemanticLayer_Get {
 <li>coverage: coverage counters.</li>
 <li>device &lt;name&gt;: one device.</li>
 <li>relations &lt;name&gt;: incoming and outgoing references.</li>
+<li>search property=&lt;value&gt; [subject=&lt;value&gt;] [role=&lt;value&gt;] [type=&lt;value&gt;] [room=&lt;value&gt;] [offset=0] [limit=25]: exact filters on classified points; property, subject or role required. Room is a single whitespace-free FHEM room label. Limit 1–50. No live values.</li>
 </ul>
 <p>All data queries require FHEMWEB with XHR=1 and asyncCmd=1 and unrestricted device authorization. Synchronous requests are rejected. Returns JSON on success; normal FHEM command error text otherwise.</p>
 =end html
@@ -119,6 +139,7 @@ sub SemanticLayer_Get {
 <li>coverage: Abdeckungsstatistik.</li>
 <li>device &lt;name&gt;: ein Gerät.</li>
 <li>relations &lt;name&gt;: ein- und ausgehende Referenzen.</li>
+<li>search property=&lt;value&gt; [subject=&lt;value&gt;] [role=&lt;value&gt;] [type=&lt;value&gt;] [room=&lt;value&gt;] [offset=0] [limit=25]: exakte Filter klassifizierter Readings; property, subject oder role erforderlich. Room ist ein FHEM-Raumname ohne Leerzeichen. Limit 1–50. Keine Livewerte.</li>
 </ul>
 <p>Alle Datenabfragen benötigen FHEMWEB mit XHR=1 und asyncCmd=1 sowie uneingeschränkte Geräteberechtigung. Synchrone Aufrufe werden abgewiesen. JSON bei Erfolg, sonst FHEM-Fehlertext.</p>
 =end html_DE

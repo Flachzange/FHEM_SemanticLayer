@@ -40,7 +40,8 @@ attr Restriction allowedDevices Semantic
 attr Restriction allowedCommands get
 attr Restriction allowedIfAuthenticatedByMe 0
 define Sensor dummy
-attr Sensor room Test
+attr Sensor room Test,Außen
+attr Sensor alias Wärmesensor
 setreading Sensor temperature 18.5
 define Rule DOIF ([Sensor:temperature] > 30) ()
 """, encoding="utf-8")
@@ -92,8 +93,15 @@ with log.open("w") as out:
         assert "choose one of" in command("get Semantic ?"), "Get discovery"
         inv = json.loads(command("get Semantic inventory", True))
         devices = {d["name"]:d for d in inv["devices"]}
-        assert devices["Sensor"]["attributes"]["room"] == "Test"
+        assert devices["Sensor"]["attributes"]["room"] == "Test,Außen"
+        assert devices["Sensor"]["attributes"]["alias"] == "Wärmesensor"
         assert {"reading":"temperature","status":"unresolved"} in devices["Sensor"]["points"]
+        found = json.loads(command("get Semantic search property=temperature room=Außen limit=1", True))
+        assert found["totalMatches"] == 0 and found["matches"] == [], found
+        assert "requires FHEMWEB" in command("get Semantic search property=temperature")
+        assert "invalid or duplicate" in command("get Semantic search property=x property=y", True)
+        assert "Invalid search offset or limit" in command("get Semantic search property=x limit=51", True)
+        assert "unrestricted device authorization" in command("get Semantic search property=temperature", True, restricted)
         assert "18.5" not in json.dumps(inv)
         assert any(r["target"] == "Sensor" and r.get("targetReading") == "temperature" for r in devices["Rule"]["relations"])
         assert json.loads(command("get Semantic coverage",True))["coverage"] == inv["coverage"]

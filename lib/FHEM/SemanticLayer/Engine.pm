@@ -9,7 +9,7 @@ use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point enocean_relations);
 use FHEM::SemanticLayer::Provider::Matter qw(matter_point);
 use FHEM::SemanticLayer::Provider::BDKM qw(bdkm_points);
 use FHEM::SemanticLayer::Provider::DOIF qw(doif_metadata);
-our @EXPORT_OK = qw(analyze_inventory metadata_attributes);
+our @EXPORT_OK = qw(analyze_inventory metadata_attributes search_inventory);
 
 sub metadata_attributes {
     return qw(room group alias subType model eep manufID gwCmd devMode temperatureRefDev setpointTempRefDev genericDeviceType disable);
@@ -99,5 +99,48 @@ sub analyze_inventory {
     $counts{unresolvedReadings} = $counts{readings} - $counts{classifiedReadings};
     return {schemaVersion => 1, profile => $profile, coverage => \%counts,
             devices => [sort { $a->{name} cmp $b->{name} } @devices]};
+}
+# Exact semantic selectors, not a second natural-language search engine.
+# Return only matched points with device identity and context.
+sub search_inventory {
+    my ($inventory, $filters) = @_;
+    my %allowed = map { $_ => 1 } qw(property subject role type room offset limit);
+    die "Unknown search filter\n" if grep { !$allowed{$_} } keys %$filters;
+    die "Search requires property, subject or role\n"
+        unless grep { exists $filters->{$_} } qw(property subject role);
+    for my $key (qw(property subject role type room)) {
+        next unless exists $filters->{$key};
+        die "Invalid search filter\n" unless defined($filters->{$key})
+            && !ref($filters->{$key}) && length($filters->{$key}) && length($filters->{$key}) <= 128;
+    }
+    my $offset = $filters->{offset} // 0;
+    my $limit = $filters->{limit} // 25;
+    die "Invalid search offset or limit\n"
+        unless $offset =~ /\A[0-9]{1,9}\z/ && $limit =~ /\A[0-9]{1,2}\z/
+            && $limit >= 1 && $limit <= 50;
+    my @matches;
+    my $total = 0;
+    for my $device (@{$inventory->{devices}}) {
+        next if exists($filters->{type}) && ($device->{type} // '') ne $filters->{type};
+        if (exists $filters->{room}) {
+            next unless grep { $_ eq $filters->{room} }
+                map { s/^\s+|\s+$//gr } split /,/, ($device->{attributes}{room} // '');
+        }
+        for my $point (@{$device->{points}}) {
+            next unless $point->{status} eq 'partial';
+            next if grep { exists($filters->{$_}) && ($point->{$_} // '') ne $filters->{$_} }
+                qw(property subject role);
+            if ($total >= $offset && @matches < $limit) {
+                push @matches, {device => $device->{name}, type => $device->{type},
+                    attributes => $device->{attributes}, point => $point};
+            }
+            ++$total;
+        }
+    }
+    my $response = {schemaVersion => $inventory->{schemaVersion}, profile => $inventory->{profile},
+        totalMatches => $total, offset => 0+$offset, limit => 0+$limit,
+        returned => scalar(@matches), matches => \@matches};
+    $response->{nextOffset} = $offset + @matches if $offset + @matches < $total;
+    return $response;
 }
 1;
