@@ -2,7 +2,9 @@
 """Real FHEMWEB integration using a pinned FHEM test installation."""
 import json
 import pathlib
-import shutil
+import functools
+import http.server
+import threading
 import socket
 import subprocess
 import sys
@@ -12,8 +14,7 @@ import urllib.request
 
 repo = pathlib.Path(__file__).resolve().parents[2]
 fhem = pathlib.Path(sys.argv[1]).resolve()
-shutil.copy2(repo / "FHEM/98_SemanticLayer.pm", fhem / "FHEM")
-shutil.copytree(repo / "lib/FHEM/SemanticLayer", fhem / "lib/FHEM/SemanticLayer", dirs_exist_ok=True)
+
 
 def port():
     with socket.socket() as sock:
@@ -28,6 +29,7 @@ cfg.write_text(f"""attr global modpath .
 attr global logfile -
 attr global nofork 1
 attr global verbose 3
+attr global updateInBackground 0
 define Web FHEMWEB {web}
 attr Web csrfToken none
 define Restricted FHEMWEB {restricted}
@@ -41,8 +43,11 @@ define Sensor dummy
 attr Sensor room Test
 setreading Sensor temperature 18.5
 define Rule DOIF ([Sensor:temperature] > 30) ()
-define Semantic SemanticLayer doif
 """, encoding="utf-8")
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(repo))
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+source = f"http://127.0.0.1:{server.server_port}/controls_semanticlayer.txt"
 log = fhem / "semantic-test.log"
 with log.open("w") as out:
     proc = subprocess.Popen(["perl", "fhem.pl", cfg.name], cwd=fhem, stdout=out, stderr=subprocess.STDOUT)
@@ -61,6 +66,21 @@ with log.open("w") as out:
                 time.sleep(.2)
         else:
             raise RuntimeError("FHEM did not start")
+        # Install through the real FHEM updater, not by copying module files.
+        paths = [line.split(maxsplit=3)[3] for line in
+                 (repo / "controls_semanticlayer.txt").read_text().splitlines()
+                 if line.startswith("UPD ")]
+        assert len(paths) == len(set(paths)) and paths, paths
+        assert all(not (fhem / p).exists() for p in paths), "Fresh install required"
+        check = command(f"update check {source}")
+        assert all(f"UPD {p}" in check for p in paths), check
+        installed = command(f"update all {source}")
+        assert "update finished" in installed, installed
+        for path in paths:
+            assert (fhem / path).read_bytes() == (repo / path).read_bytes(), path
+        assert "nothing to do" in command(f"update check {source}")
+        assert command("define Semantic SemanticLayer doif") == ""
+        print(f"Native FHEM updater installed {len(paths)} exact runtime files; second check clean")
         assert int(command("{ $$ }", True)) != parent, "Real FHEMWEB fork"
         assert "requires FHEMWEB" in command("get Semantic inventory"), "Synchronous guard"
         assert "requires FHEMWEB" in command("get Semantic device Sensor"), "Targeted guard"
@@ -98,4 +118,6 @@ with log.open("w") as out:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+        server.shutdown()
+        server.server_close()
         print(log.read_text(errors="replace"))

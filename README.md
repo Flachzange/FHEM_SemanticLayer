@@ -8,7 +8,14 @@ FHEM already contains device identities, attributes, readings and protocol knowl
 
 ## Native FHEM prototype
 
-For a separate Linux test FHEM installation, copy FHEM/98_SemanticLayer.pm to its FHEM/ directory and lib/FHEM/SemanticLayer/ into its lib/FHEM/ directory (preserving the tree). No automatic installation or updater publication.
+Install the experimental module using the standard FHEM updater in the FHEM command line:
+
+    update check https://raw.githubusercontent.com/Flachzange/FHEM_SemanticLayer/codex/semantic-poc/controls_semanticlayer.txt
+    update all https://raw.githubusercontent.com/Flachzange/FHEM_SemanticLayer/codex/semantic-poc/controls_semanticlayer.txt
+
+The manifest contains only the module and its runtime Perl libraries. Wait until the update has completed before defining the module. For an existing loaded version, restart FHEM to activate updated Perl libraries. No manual copying or additional CPAN dependencies required. Do not register this experimental branch in routine production updates. Prefer a known tested immutable commit in the URL if the branch is being actively changed.
+
+The generator (python3 tools/generate_controls.py) uses committed runtime files, their byte lengths and Git blob IDs. CI generates and tests the manifest via the real FHEM updater on loopback; a push-only job refreshes the branch's tracked manifest after successful tests, without force-pushing. During a development push the branch manifest may temporarily be stale; do not install until the workflow has completed and the manifest is current. No automatic release or installation, and no publication to main.
 
 Define in the FHEM command line:
 
@@ -65,7 +72,7 @@ Enable each profile only for snapshots whose module implementation is compatible
 4. Validate the native read-only SemanticLayer module on a separate FHEM instance and measure fork overhead and query performance.
 5. Demonstrate value with independent consumers, including MCP, without binding the model to them.
 
-The official FHEM module template is the preferred starting point. The native module and offline libraries follow its FHEM/, lib/ and t/FHEM conventions. Updater packaging is deferred. No automatic release or installation.
+The official FHEM module template is the preferred starting point. The native module and offline libraries follow its FHEM/, lib/ and t/FHEM conventions. The experimental updater manifest is provided on the PoC branch. Stable release packaging remains deferred.
 
 See AGENTS.md, AGENTS-SEMANTIC.md and docs/evidence.md. Shared rule synchronization is not yet registered centrally.
 
