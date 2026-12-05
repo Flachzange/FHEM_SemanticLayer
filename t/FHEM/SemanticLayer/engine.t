@@ -19,7 +19,8 @@ my $plain = analyze_inventory($input);
 is($plain->{coverage}{classifiedReadings}, 0, 'No inference by reading name alone');
 my $result = analyze_inventory($input, profile => 'matter-fork');
 is_deeply($result->{coverage}, {devices => 2, readings => 4, classifiedReadings => 2,
-    unresolvedReadings => 2, devicesWithClassifiedReadings => 1}, 'Coverage');
+    unresolvedReadings => 2, devicesWithClassifiedReadings => 1,
+    resolvedRelations => 0, unresolvedRelations => 0}, 'Coverage');
 my ($a, $b) = @{$result->{devices}};
 is($a->{attributes}{room}, 'Keller,Klima', 'Room preserved, not interpreted as physical location');
 ok(!exists $a->{attributes}{password}, 'Arbitrary attributes excluded');

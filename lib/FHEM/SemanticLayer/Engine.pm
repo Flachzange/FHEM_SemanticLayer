@@ -4,6 +4,8 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use FHEM::SemanticLayer::Provider::Generic qw(io_relation);
+use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point);
 our @EXPORT_OK = qw(analyze_inventory);
 
 # Opt-in profile for the inspected Matter fork revision; see docs/evidence.md.
@@ -18,7 +20,14 @@ sub analyze_inventory {
     die "Expected jsonlist2 Results array\n"
         unless ref($input) eq 'HASH' && ref($input->{Results}) eq 'ARRAY';
     my $profile = $options{profile} // 'none';
-    die "Unknown profile: $profile\n" unless $profile eq 'none' || $profile eq 'matter-fork';
+    my %enabled;
+    if ($profile ne 'none') {
+        for my $item (split /,/, $profile, -1) {
+            die "Unknown or duplicate profile: $item\n"
+                unless ($item eq 'matter-fork' || $item eq 'enocean') && !$enabled{$item}++;
+        }
+        die "Empty profile\n" unless keys %enabled;
+    }
     if (exists $input->{totalResultsReturned}) {
         die "Inconsistent result count\n" unless defined $input->{totalResultsReturned}
             && $input->{totalResultsReturned} =~ /\A[0-9]+\z/
@@ -26,6 +35,7 @@ sub analyze_inventory {
     }
     my @devices;
     my %seen;
+    my %io_references;
     my %counts = (devices => 0, readings => 0, classifiedReadings => 0,
                   unresolvedReadings => 0, devicesWithClassifiedReadings => 0);
     for my $device (@{$input->{Results}}) {
@@ -41,20 +51,23 @@ sub analyze_inventory {
         my $readings = $device->{Readings} // {};
         my $entry = {name => $name, attributes => {}, points => []};
         $entry->{type} = $internals->{TYPE} if defined $internals->{TYPE} && !ref($internals->{TYPE});
-        for my $key (qw(room group alias subType model genericDeviceType disable)) {
+        for my $key (qw(room group alias subType model eep genericDeviceType disable)) {
             $entry->{attributes}{$key} = $attributes->{$key}
                 if defined $attributes->{$key} && !ref($attributes->{$key});
         }
+        $io_references{$name} = $internals;
         my $classified = 0;
         for my $reading (sort keys %$readings) {
             my $point = {reading => $reading, status => 'unresolved'};
-            if ($profile eq 'matter-fork' && ($entry->{type} // '') eq 'MATTERDevice'
+            if ($enabled{'matter-fork'} && ($entry->{type} // '') eq 'MATTERDevice'
                     && exists $matter{$reading}) {
                 my ($property, $unit) = @{$matter{$reading}};
                 $point = {reading => $reading, status => 'partial', property => $property,
                           unit => $unit, role => 'measurement', source => 'matter-fork'};
-                ++$classified;
+            } elsif ($enabled{enocean}) {
+                $point = enocean_point($entry, $reading) // $point;
             }
+            ++$classified if $point->{status} eq 'partial';
             push @{$entry->{points}}, $point;
             ++$counts{readings};
         }
@@ -62,6 +75,15 @@ sub analyze_inventory {
         $counts{classifiedReadings} += $classified;
         ++$counts{devicesWithClassifiedReadings} if $classified;
         push @devices, $entry;
+    }
+    $counts{resolvedRelations} = 0;
+    $counts{unresolvedRelations} = 0;
+    for my $entry (@devices) {
+        my $relation = io_relation($io_references{$entry->{name}}, \%seen);
+        $entry->{relations} = $relation ? [$relation] : [];
+        if ($relation) {
+            ++$counts{$relation->{status} eq 'resolved' ? 'resolvedRelations' : 'unresolvedRelations'};
+        }
     }
     $counts{unresolvedReadings} = $counts{readings} - $counts{classifiedReadings};
     return {schemaVersion => 1, profile => $profile, coverage => \%counts,
