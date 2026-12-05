@@ -51,13 +51,8 @@ sub analyze_inventory {
             $entry->{attributes}{$key} = $attributes->{$key}
                 if defined $attributes->{$key} && !ref($attributes->{$key});
         }
-        my $bdkm = {};
-        if ($enabled{bdkm} && ($entry->{type} // '') eq 'BDKM') {
-            # PollIds is used only as input, not copied into the output.
-            my $poll = $attributes->{PollIds};
-            $bdkm = bdkm_points({%$entry, attributes => {PollIds => $poll}}, $readings)
-                if defined $poll && !ref($poll);
-        }
+        # Runtime mapping and unit metadata are input-only.
+        my $bdkm = $enabled{bdkm} ? bdkm_points($internals, $readings) : {};
         $io_references{$name} = $internals;
         $reading_names{$name} = $readings;
         my $classified = 0;

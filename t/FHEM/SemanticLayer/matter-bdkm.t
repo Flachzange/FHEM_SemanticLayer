@@ -34,22 +34,36 @@ for my $case (['level','dimmingLevelRaw','dimmingLevel'], ['level light cover li
 my $cover = result('MATTERDevice',{}, {pct=>{},'.matterReadingSources'=>{Value=>'level cover'}},'matter-fork');
 is($cover->{pct}{status},'unresolved','Cover without lift provenance');
 my $readings = {map {$_=>{}} qw(WaterTemp SupplyTemp ActualSupplyTemp Renamed Setpoint Fake)};
-my $b = result('BDKM',{PollIds=>'RC300DEFAULTS /system/sensors/temperatures/supply_t1:1:0.2:ActualSupplyTemp /dhwCircuits/dhw2/actualTemp:::Renamed /dhwCircuits/dhw2/currentSetpoint:::Setpoint'},$readings,'bdkm');
-is($b->{WaterTemp}{subject},'domesticHotWater','Default hot water');
-is($b->{ActualSupplyTemp}{subject},'heatingSupply','Explicit supply alias');
-is($b->{SupplyTemp}{status},'unresolved','Old overridden alias not classified');
-is($b->{Renamed}{sourceResource},'/dhwCircuits/dhw2/actualTemp','Circuit identity');
-is($b->{Setpoint}{role},'setpoint','Actual versus target');
-ok(!exists $b->{WaterTemp}{unit},'No unverified unit');
-is($b->{Fake}{status},'unresolved','Unmapped alias');
-for my $poll ('', 'RC300DEFAULTS bad', 'RC300DEFAULTS /gateway/DateTime:::WaterTemp') {
-    my $p = result('BDKM',{PollIds=>$poll},$readings,'bdkm');
-    is($p->{WaterTemp}{status},'unresolved','Missing, malformed or conflicting configuration');
+my $hot = '/dhwCircuits/dhw1/actualTemp';
+my $supply = '/system/sensors/temperatures/supply_t1';
+my $second = '/dhwCircuits/dhw2/actualTemp';
+my $setpoint = '/dhwCircuits/dhw2/currentSetpoint';
+my $internals = {TYPE=>'BDKM',
+    REALTOUSER => {$hot=>'WaterTemp', $supply=>'ActualSupplyTemp', $second=>'Renamed', $setpoint=>'Setpoint'},
+    IDS => {$hot=>{UNIT=>'C'}, $supply=>{UNIT=>'C'}, $second=>{}, $setpoint=>{UNIT=>'C'}}};
+sub bdkm {
+    my ($internals,$readings,$profile) = @_;
+    my $res = analyze_inventory({Results=>[{Name=>'Synthetic', Internals=>$internals, Readings=>$readings}]}, profile=>$profile);
+    return {map {$_->{reading}=>$_} @{$res->{devices}[0]{points}}};
 }
-my $p = result('BDKM',{PollIds=>'/system/sensors/temperatures/supply_t1 /dhwCircuits/dhw1/actualTemp:::WaterTemp'}, {'/system/sensors/temperatures/supply_t1'=>{},WaterTemp=>{}},'bdkm');
-is($p->{'/system/sensors/temperatures/supply_t1'}{subject},'heatingSupply','Unaliased path');
-my $off = result('BDKM',{PollIds=>'RC300DEFAULTS'},$readings,'none');
+my $b = bdkm($internals,$readings,'bdkm');
+is($b->{WaterTemp}{subject},'domesticHotWater','Effective hot water alias');
+is($b->{ActualSupplyTemp}{subject},'heatingSupply','Effective supply alias');
+is($b->{SupplyTemp}{status},'unresolved','Old alias not classified');
+is($b->{Renamed}{sourceResource},$second,'Circuit identity');
+is($b->{Setpoint}{role},'setpoint','Actual versus target');
+is($b->{WaterTemp}{unit},'C','Unit preserved exactly from gateway');
+ok(!exists $b->{Renamed}{unit},'Missing unit not guessed');
+is($b->{Fake}{status},'unresolved','Unmapped alias');
+for my $invalid ({TYPE=>'BDKM'}, {%$internals, REALTOUSER=>[]},
+                 {%$internals, REALTOUSER=>{%{$internals->{REALTOUSER}},'/gateway/DateTime'=>'WaterTemp'}}) {
+    my $p = bdkm($invalid,$readings,'bdkm');
+    is($p->{WaterTemp}{status},'unresolved','Missing, malformed or conflicting mapping');
+}
+my $p = bdkm({TYPE=>'BDKM',REALTOUSER=>{},IDS=>{$supply=>{UNIT=>'C'}}},{$supply=>{}},'bdkm');
+is($p->{$supply}{subject},'heatingSupply','Unaliased path');
+my $off = bdkm($internals,$readings,'none');
 is($off->{WaterTemp}{status},'unresolved','Opt-in required');
-my $other = result('dummy',{PollIds=>'RC300DEFAULTS'},$readings,'bdkm');
+my $other = bdkm({%$internals,TYPE=>'dummy'},$readings,'bdkm');
 is($other->{WaterTemp}{status},'unresolved','Module type required');
 done_testing;
