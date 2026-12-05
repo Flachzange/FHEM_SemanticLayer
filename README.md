@@ -2,9 +2,30 @@
 
 Semantic Layer for FHEM – machine-readable device metadata, reading semantics and functional relationships.
 
-**Status: offline proof of concept; not an installable FHEM module.**
+**Status: experimental native FHEM module and offline proof of concept; not a production release.**
 
 FHEM already contains device identities, attributes, readings and protocol knowledge. This project makes their meaning accessible without replacing the existing device model. It is independent of any UI, AI or integration. The first implementation reads an existing jsonlist2 inventory and produces a versioned semantic inventory; original values and timestamps are not exported by the engine.
+
+## Native FHEM prototype
+
+For a separate Linux test FHEM installation, copy FHEM/98_SemanticLayer.pm to its FHEM/ directory and lib/FHEM/SemanticLayer/ into its lib/FHEM/ directory (preserving the tree). No automatic installation or updater publication.
+
+Define in the FHEM command line:
+
+    define Semantic SemanticLayer matter-fork,enocean,bdkm,doif
+
+The profile argument is optional (default none); select only compatible implementations. All data queries must use FHEMWEB's native XHR fork, including single-device queries:
+
+    curl -G 'http://127.0.0.1:8083/fhem' --data-urlencode 'cmd=get Semantic coverage' --data 'XHR=1' --data 'asyncCmd=1' --data-urlencode "fwcsrf=$CSRF"
+
+Use the actual authorized FHEMWEB URL, authentication and CSRF token. Replace coverage with inventory, device <name> or relations <name>. A direct synchronous get is deliberately rejected. The guard checks FHEM's fhemForked flag and the FHEMWEB isChild client flag before any inventory traversal, including when a fork fails. No private HTTP server, background process, cache or timer. Each query currently analyzes the full authorized inventory in the child, then returns the requested result. Forking itself still costs time and memory; measure on the actual installation. The existing FHEMWEB infrastructure owns child lifecycle and concurrency; no new module rate limiter.
+
+The initial API requires device authorization for every non-temporary device, including ignored ones, to avoid leaking cross-device names through relationships. Temporary and ignored devices are omitted from the snapshot. Use a trusted dedicated FHEMWEB endpoint; a device-scoped user cannot query the whole inventory by granting access to Semantic alone. This is intentionally a full-inventory API, not per-device ACL redaction. Successful results are JSON; errors follow FHEM's text-return convention (HTTP 200 alone does not establish success).
+
+- inventory: existing schemaVersion/profile/coverage/devices envelope.
+- coverage: schemaVersion/profile/coverage.
+- device: schemaVersion/profile/device object.
+- relations: schemaVersion/profile/device name/incoming/outgoing arrays, plus referenceHints if present.
 
 ## Try the offline prototype
 
@@ -27,10 +48,10 @@ Enable each profile only for snapshots whose module implementation is compatible
 
 ## Output contract (experimental schemaVersion 1)
 
-- devices: original name, technical type if available, selected raw attributes, points (one per exported reading), relations.
+- devices: original name, technical type if available, selected raw attributes, points (one per exported reading except Matter input-only provenance), relations.
 - points: original reading name and status (unresolved or partial); a matched profile adds property, role, source, unit if applicable, and sourceProfile for EnOcean. Role distinguishes measurement, state and setpoint. Partial does not assert validity of a current measurement. BDKM points additionally carry the resource path and its technical subject; units are copied from the gateway-reported IDS resource UNIT when supplied, without conversion. Matter brightness/pct collisions require the Value of the hidden .matterReadingSources reading in the input. The original source metadata (including BDKM runtime maps) is not copied to the output. Standard jsonlist2 omits nested Internals and normally hides dot readings; use a read-only targeted metadata export to supply them.
 - relations: explicit IODev references (type ioDevice) and, when enocean is enabled, configured temperatureReference and temperatureSetpointReference links. All carry target, source and status. EnOcean links additionally carry targetReading and, when unresolved, reason missingDevice or missingReading. Resolved means the referenced device and, where specified, reading exist in the snapshot. Self references are retained without recursive traversal. Resolution does not prove a live dependency, valid value, physical topology or availability.
-- DOIF relations (opt-in): exact references from Internals.readings.all, Internals.internals.all and Internals.trigger.all; types doifConditionReading, doifConditionInternal, doifConditionDevice. Unavailable internal metadata is marked internalNotInSnapshot, not a confirmed missing internal. These lists are partial, not a complete dependency graph.
+- DOIF relations (opt-in): exact references from Internals.readings.all, Internals.internals.all and Internals.trigger.all; types doifConditionReading, doifConditionInternal, doifConditionDevice. Unavailable internal metadata is marked internalNotInSnapshot, not a confirmed missing internal. Dynamic $DEVICE references remain unresolved with reason dynamicTarget, not missingDevice. These lists are partial, not a complete dependency graph.
 - referenceHints (DOIF only): cached e_ reading names, with all matching candidates (reading, internal, possibleStateInternal, events) and status uniqueCandidate, ambiguous or unmatched. An absent STATE internal can only be a possibleStateInternal. Hints are not counted as resolved relations or used to infer current configuration, physical meaning or command effects.
 - originHint (optional point field): for A5-20-01/hvac.01, roomTemp is the actuatorSensor field; temperature is marked configuredReference only when temperatureRefDev is present. Hints describe intended/configured origin, not verified live value provenance. Missing metadata is not evidence of local origin.
 - coverage: devices, readings, classifiedReadings, unresolvedReadings, devicesWithClassifiedReadings, resolvedRelations, unresolvedRelations. Counts include technical and disabled entries in the input; these are coverage, not accuracy metrics.
@@ -41,10 +62,10 @@ Enable each profile only for snapshots whose module implementation is compatible
 1. Validate Matter provenance, BDKM runtime resource metadata and DOIF parsed references against representative private inventories; expand profiles as justified.
 2. Verify module compatibility and classification accuracy separately.
 3. Refine the minimal schema with subject, location and relationships only where evidence exists.
-4. Introduce a thin read-only SemanticLayer FHEM module using standard FHEM callbacks and real integration tests.
+4. Validate the native read-only SemanticLayer module on a separate FHEM instance and measure fork overhead and query performance.
 5. Demonstrate value with independent consumers, including MCP, without binding the model to them.
 
-The official FHEM module template is the preferred starting point. The current offline phase uses its lib and t/FHEM conventions. The native FHEM module, FHEM integration tests and update packaging will follow once needed. No automatic release or installation.
+The official FHEM module template is the preferred starting point. The native module and offline libraries follow its FHEM/, lib/ and t/FHEM conventions. Updater packaging is deferred. No automatic release or installation.
 
 See AGENTS.md, AGENTS-SEMANTIC.md and docs/evidence.md. Shared rule synchronization is not yet registered centrally.
 

@@ -9,7 +9,11 @@ use FHEM::SemanticLayer::Provider::EnOcean qw(enocean_point enocean_relations);
 use FHEM::SemanticLayer::Provider::Matter qw(matter_point);
 use FHEM::SemanticLayer::Provider::BDKM qw(bdkm_points);
 use FHEM::SemanticLayer::Provider::DOIF qw(doif_metadata);
-our @EXPORT_OK = qw(analyze_inventory);
+our @EXPORT_OK = qw(analyze_inventory metadata_attributes);
+
+sub metadata_attributes {
+    return qw(room group alias subType model eep manufID gwCmd devMode temperatureRefDev setpointTempRefDev genericDeviceType disable);
+}
 
 sub analyze_inventory {
     my ($input, %options) = @_;
@@ -48,7 +52,7 @@ sub analyze_inventory {
         my $readings = $device->{Readings} // {};
         my $entry = {name => $name, attributes => {}, points => []};
         $entry->{type} = $internals->{TYPE} if defined $internals->{TYPE} && !ref($internals->{TYPE});
-        for my $key (qw(room group alias subType model eep manufID gwCmd devMode temperatureRefDev setpointTempRefDev genericDeviceType disable)) {
+        for my $key (metadata_attributes()) {
             $entry->{attributes}{$key} = $attributes->{$key}
                 if defined $attributes->{$key} && !ref($attributes->{$key});
         }
@@ -58,6 +62,7 @@ sub analyze_inventory {
         $reading_names{$name} = $readings;
         my $classified = 0;
         for my $reading (sort keys %$readings) {
+            next if ($entry->{type} // '') eq 'MATTERDevice' && $reading eq '.matterReadingSources';
             my $point = {reading => $reading, status => 'unresolved'};
             if ($enabled{'matter-fork'} && ($entry->{type} // '') eq 'MATTERDevice') {
                 $point = matter_point($entry, $reading, $readings) // $point;

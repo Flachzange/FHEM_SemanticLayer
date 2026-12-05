@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+package main;
+use strict;
+use warnings;
+use JSON::PP ();
+use FHEM::SemanticLayer::Engine qw(analyze_inventory);
+use FHEM::SemanticLayer::Adapter qw(build_snapshot);
+our (%defs, %attr, $fhemForked);
+
+sub SemanticLayer_Initialize {
+    my ($hash) = @_;
+    $hash->{DefFn} = 'SemanticLayer_Define';
+    $hash->{GetFn} = 'SemanticLayer_Get';
+    $hash->{AttrList} = '';
+    return;
+}
+
+sub SemanticLayer_Define {
+    my ($hash, $def) = @_;
+    my @args = split /\s+/, $def;
+    return 'Usage: define <name> SemanticLayer [profiles]' unless @args == 2 || @args == 3;
+    my $profile = $args[2] // 'none';
+    return 'Invalid profiles (use none or comma-separated matter-fork,enocean,bdkm,doif)'
+        unless eval { analyze_inventory({Results => []}, profile => $profile); 1 };
+    $hash->{helper}{profile} = $profile;
+    return undef;
+}
+
+sub SemanticLayer_Get {
+    my ($hash, $name, $cmd, @args) = @_;
+    my $help = 'Unknown argument, choose one of inventory:noArg coverage:noArg device relations';
+    return $help unless defined($cmd) && $cmd =~ /\A(?:inventory|coverage|device|relations)\z/;
+    my $targeted = $cmd eq 'device' || $cmd eq 'relations';
+    return "Usage: get $name $cmd" . ($targeted ? ' <device>' : '')
+        unless @args == ($targeted ? 1 : 0);
+
+    # FHEMWEB falls back to the main process if fork fails. Fail closed,
+    # including for a single-device query (relations need the whole inventory).
+    my $cl = $hash->{CL};
+    return 'SemanticLayer requires FHEMWEB XHR=1&asyncCmd=1'
+        unless $fhemForked && ref($cl) eq 'HASH' && $cl->{isChild}
+            && ($cl->{TYPE} // '') eq 'FHEMWEB' && $cl->{SNAME};
+
+    # This first interface exposes global relationship metadata. Require
+    # authorization for the whole persistent device population rather than
+    # leaking names through edges or cached reading names on a partial view.
+    my @names;
+    for my $device (sort keys %defs) {
+        next if $defs{$device}{TEMPORARY};
+        return 'SemanticLayer requires unrestricted device authorization'
+            unless Authorized($cl, 'devicename', $device, 1);
+        push @names, $device unless IsIgnored($device);
+    }
+    return 'SemanticLayer: device not in inventory'
+        if $targeted && !grep { $_ eq $args[0] } @names;
+
+    my $snapshot = build_snapshot(\%defs, \%attr, \@names);
+    my $result = analyze_inventory($snapshot, profile => $hash->{helper}{profile} // 'none');
+    my $response = $result;
+    if ($cmd ne 'inventory') {
+        $response = {schemaVersion => $result->{schemaVersion}, profile => $result->{profile}};
+        if ($cmd eq 'coverage') {
+            $response->{coverage} = $result->{coverage};
+        } else {
+            my ($device) = grep { $_->{name} eq $args[0] } @{$result->{devices}};
+            if ($cmd eq 'device') {
+                $response->{device} = $device;
+            } else {
+                $response->{device} = $device->{name};
+                $response->{outgoing} = $device->{relations};
+                $response->{incoming} = [map {
+                    my $source = $_->{name};
+                    map { +{%$_, sourceDevice => $source} }
+                        grep { $_->{target} eq $device->{name} && ($_->{reason} // '') ne 'dynamicTarget' }
+                        @{$_->{relations}}
+                } @{$result->{devices}}];
+                $response->{referenceHints} = $device->{referenceHints} if exists $device->{referenceHints};
+            }
+        }
+    }
+    # ASCII JSON avoids double encoding by FHEMWEB's response encoder.
+    return JSON::PP->new->ascii->canonical->encode($response);
+}
+1;
+
+=pod
+=item helper
+=item summary Read-only semantic metadata via asynchronous FHEMWEB requests
+=begin html
+<a id="SemanticLayer"></a>
+<h3>SemanticLayer</h3>
+<p>Experimental read-only device and reading semantics. No polling, timers or events.</p>
+<a id="SemanticLayer-define"></a>
+<h4>Define</h4>
+<code>define &lt;name&gt; SemanticLayer [profiles]</code>
+<p>Profiles: none (default), or comma-separated matter-fork,enocean,bdkm,doif. Enable only compatible module implementations.</p>
+<a id="SemanticLayer-get"></a>
+<h4>Get</h4>
+<ul>
+<li>inventory: full semantic inventory.</li>
+<li>coverage: coverage counters.</li>
+<li>device &lt;name&gt;: one device.</li>
+<li>relations &lt;name&gt;: incoming and outgoing references.</li>
+</ul>
+<p>All data queries require FHEMWEB with XHR=1 and asyncCmd=1 and unrestricted device authorization. Synchronous requests are rejected. Returns JSON on success; normal FHEM command error text otherwise.</p>
+=end html
+=begin html_DE
+<a id="SemanticLayer"></a>
+<h3>SemanticLayer</h3>
+<p>Experimentelle, rein lesende Geräte- und Reading-Semantik. Keine Abfragen von Hardware, Timer oder Ereignisabonnements.</p>
+<a id="SemanticLayer-define"></a>
+<h4>Define</h4>
+<code>define &lt;name&gt; SemanticLayer [profiles]</code>
+<p>Profile: none (Standard) oder kommagetrennt matter-fork,enocean,bdkm,doif. Nur kompatible Modulimplementierungen aktivieren.</p>
+<a id="SemanticLayer-get"></a>
+<h4>Get</h4>
+<ul>
+<li>inventory: vollständiges semantisches Inventar.</li>
+<li>coverage: Abdeckungsstatistik.</li>
+<li>device &lt;name&gt;: ein Gerät.</li>
+<li>relations &lt;name&gt;: ein- und ausgehende Referenzen.</li>
+</ul>
+<p>Alle Datenabfragen benötigen FHEMWEB mit XHR=1 und asyncCmd=1 sowie uneingeschränkte Geräteberechtigung. Synchrone Aufrufe werden abgewiesen. JSON bei Erfolg, sonst FHEM-Fehlertext.</p>
+=end html_DE
+=cut

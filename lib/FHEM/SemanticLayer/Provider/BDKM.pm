@@ -8,6 +8,7 @@ our @EXPORT_OK = qw(bdkm_points);
 # Resource semantics from 79_BDKM.pm, see docs/evidence.md.
 # Use the module's effective mapping and gateway-reported unit, not aliases.
 my %resources = (
+    '/system/appliance/actualSupplyTemperature' => ['temperature','heatSourceSupply','measurement'],
     '/system/sensors/temperatures/return' => ['temperature','heatingReturn','measurement'],
     '/system/sensors/temperatures/supply_t1' => ['temperature','heatingSupply','measurement'],
     '/system/sensors/temperatures/supply_t1_setpoint' => ['temperature','heatingSupply','setpoint'],

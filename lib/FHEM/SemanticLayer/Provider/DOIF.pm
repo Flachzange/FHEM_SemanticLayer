@@ -27,7 +27,10 @@ sub doif_metadata {
             my $r = {type=>$type, target=>$target, source=>"Internals.$key.all", status=>'resolved'};
             $r->{targetReading} = $field if $kind eq 'reading';
             $r->{targetInternal} = $field if $kind eq 'internal';
-            if (!exists $reading_names->{$target}) {
+            if ($target eq '$DEVICE') {
+                $r->{status} = 'unresolved';
+                $r->{reason} = 'dynamicTarget';
+            } elsif (!exists $reading_names->{$target}) {
                 $r->{status} = 'unresolved';
                 $r->{reason} = 'missingDevice';
             } elsif ($kind eq 'reading' && !exists $reading_names->{$target}{$field}) {

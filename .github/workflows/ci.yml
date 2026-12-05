@@ -1,4 +1,4 @@
-name: Offline Perl tests
+name: SemanticLayer tests
 on:
   push:
   pull_request:
@@ -13,4 +13,13 @@ jobs:
           persist-credentials: false
       - run: perl -Ilib -c lib/FHEM/SemanticLayer/Engine.pm
       - run: perl -Ilib -c tools/analyze.pl
+      - run: perl -Ilib -c FHEM/98_SemanticLayer.pm
       - run: prove -Ilib -r t/FHEM/SemanticLayer
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mhop/fhem-mirror
+          ref: ec70a2685c867082c3fb134cbd5daf46e8cff187
+          path: upstream
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libjson-perl libwww-perl libxml-simple-perl libdevice-serialport-perl
+      - run: python3 t/integration/fhem_http.py upstream/fhem
