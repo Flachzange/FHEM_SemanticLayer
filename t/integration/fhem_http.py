@@ -79,7 +79,12 @@ with log.open("w") as out:
         for path in paths:
             assert (fhem / path).read_bytes() == (repo / path).read_bytes(), path
         assert "nothing to do" in command(f"update check {source}")
-        assert command("define Semantic SemanticLayer doif") == ""
+        # The core scans module filenames at startup; newly installed modules
+        # must be registered with reload before the first define.
+        loaded = command("reload 98_SemanticLayer")
+        assert loaded == "", repr(loaded)
+        defined = command("define Semantic SemanticLayer doif")
+        assert defined == "", repr(defined)
         print(f"Native FHEM updater installed {len(paths)} exact runtime files; second check clean")
         assert int(command("{ $$ }", True)) != parent, "Real FHEMWEB fork"
         assert "requires FHEMWEB" in command("get Semantic inventory"), "Synchronous guard"
