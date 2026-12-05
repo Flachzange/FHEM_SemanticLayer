@@ -51,7 +51,7 @@ sub analyze_inventory {
         my $readings = $device->{Readings} // {};
         my $entry = {name => $name, attributes => {}, points => []};
         $entry->{type} = $internals->{TYPE} if defined $internals->{TYPE} && !ref($internals->{TYPE});
-        for my $key (qw(room group alias subType model eep genericDeviceType disable)) {
+        for my $key (qw(room group alias subType model eep manufID gwCmd genericDeviceType disable)) {
             $entry->{attributes}{$key} = $attributes->{$key}
                 if defined $attributes->{$key} && !ref($attributes->{$key});
         }

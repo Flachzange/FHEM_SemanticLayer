@@ -17,7 +17,7 @@ perl tools/analyze.pl /path/to/private/snapshot.json > /path/to/private/semantic
 
 By default, the engine preserves device identity, selected attributes and reading names, and marks readings unresolved. The generic provider extracts explicit IODev references regardless of profile selection. It never assumes that a reading named temperature measures room air or uses a particular unit.
 
-Opt-in profiles can be enabled separately or together (comma-separated, without spaces): `matter-fork` covers three readings of the inspected Matter fork; `enocean` covers selected readings for eleven exact EEP/subType combinations.
+Opt-in profiles can be enabled separately or together (comma-separated, without spaces): `matter-fork` covers three readings of the inspected Matter fork; `enocean` covers selected readings for fourteen EEP profiles, with subtype and, for conditional variants, model/manufacturer or gateway command mode checks.
 
 ```bash
 perl tools/analyze.pl --profile matter-fork,enocean /path/to/private/snapshot.json > /path/to/private/semantic-inventory.json

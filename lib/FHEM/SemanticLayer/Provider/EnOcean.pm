@@ -34,6 +34,45 @@ my %profiles = (
         temperature => $temperature, setpointTemp => ['temperature', 'setpoint', '°C'],
     }],
     'A5-10-12' => ['roomSensorControl.01', {temperature => $temperature, humidity => $humidity}],
+    'A5-20-01' => ['hvac.01', {
+        roomTemp => $temperature, temperature => $temperature,
+        setpointTemp => ['temperature', 'setpoint', '°C'],
+        setpointTempSet => ['temperature', 'setpoint', '°C'],
+        setpoint => ['valveSetpoint', 'state', '%'],
+        setpointSet => ['valveSetpoint', 'setpoint', '%'],
+        setpointCalc => ['valveSetpoint', 'setpoint', '%'],
+        actuatorState => ['actuatorState', 'state'],
+        battery => ['batteryState', 'state'],
+        cover => ['actuatorCoverState', 'state'],
+        energyInput => ['energyInputState', 'state'],
+        energyStorage => ['energyStorageState', 'state'],
+        maintenanceMode => ['maintenanceMode', 'state'],
+        operationMode => ['operationMode', 'state'],
+        selfCtrl => ['selfControlState', 'state'],
+        pidState => ['pidState', 'state'],
+        wakeUpCycle => ['wakeUpInterval', 'setpoint', 's'],
+        window => ['windowSignal', 'state'],
+    }],
+);
+
+# These gateway variants have different meanings for state. No mode fallback.
+my %gateway_common = (
+    state => ['switchState', 'state'],
+    block => ['commandLockState', 'state'],
+);
+my %gateway = (
+    switching => {%gateway_common, executeTime => ['executionInterval', 'setpoint', 's']},
+    dimming => {%gateway_common,
+        dim => ['dimmingLevel', 'state', '%'],
+        dimValueLast => ['lastDimmingLevel', 'state', '%'],
+        dimValueStored => ['storedDimmingLevel', 'setpoint', '%'],
+    },
+);
+my %shutter = (
+    position => ['closureLevel', 'state', '%'],
+    anglePos => ['slatAngle', 'state', '°'],
+    endPosition => ['shutterEndPosition', 'state'],
+    state => ['shutterState', 'state'],
 );
 
 sub enocean_point {
@@ -41,9 +80,24 @@ sub enocean_point {
     return unless ($entry->{type} // '') eq 'EnOcean';
     my $attrs = $entry->{attributes};
     my $eep = $attrs->{eep} // '';
-    my $profile = $profiles{$eep} or return;
-    return unless ($attrs->{subType} // '') eq $profile->[0];
-    my $spec = $profile->[1]{$reading} or return;
+    my $subtype = $attrs->{subType} // '';
+    my $spec;
+    if ($eep eq 'A5-38-08' && $subtype eq 'gateway') {
+        my $mode = $gateway{$attrs->{gwCmd} // ''} or return;
+        $spec = $mode->{$reading};
+    } elsif ($eep eq 'A5-3F-7F' && $subtype eq 'manufProfile') {
+        my $model = $attrs->{model} // '';
+        return unless $model eq 'Eltako_TF' || $model eq 'Eltako_FSB_ACK';
+        # These model defaults in 10_EnOcean.pm select manufacturer 00D.
+        # An explicit contradictory manufacturer must not be ignored.
+        return if exists $attrs->{manufID} && $attrs->{manufID} ne '00D';
+        $spec = $shutter{$reading};
+    } else {
+        my $profile = $profiles{$eep} or return;
+        return unless $subtype eq $profile->[0];
+        $spec = $profile->[1]{$reading};
+    }
+    return unless $spec;
     my ($property, $role, $unit) = @$spec;
     my $point = {reading => $reading, status => 'partial', property => $property,
                  role => $role, source => 'enocean', sourceProfile => $eep};
